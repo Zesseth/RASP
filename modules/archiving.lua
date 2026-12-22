@@ -86,11 +86,12 @@ function archiving.get_versions_to_archive(current_version, versions_to_keep)
   -- comparison alone cannot protect it (e.g. a project file saved inside a
   -- folder named like an older version would classify that folder as an old
   -- version). Archiving must never move or delete the open project
-  -- (review, PR #21).
-  local open_dir = info.directory and file_ops.normalize_path(info.directory) or nil
+  -- (review, PR #21). Paths are canonicalized so dot-component or symlink
+  -- aliases cannot bypass the comparison.
+  local open_dir = info.directory and file_ops.canonical_path(info.directory) or nil
 
   for _, ver in ipairs(all_versions) do
-    local ver_path = file_ops.normalize_path(ver.path)
+    local ver_path = file_ops.canonical_path(ver.path)
     if open_dir and ver_path == open_dir then
       -- The open project's own directory: never archive it
     elseif ver.version <= cutoff_version and ver.version ~= current_version then
@@ -180,9 +181,10 @@ function archiving.archive_versions(archive_dest, versions_to_keep)
   -- Reject archive destinations that overlap the source (review, PR #21):
   -- if the destination is the project's parent directory, every dest_path
   -- equals its source path and "Replace" would delete the only copy before
-  -- the copy runs.
-  local dest_root = file_ops.normalize_path(archive_dest)
-  local parent_norm = info.parent_directory and file_ops.normalize_path(info.parent_directory) or nil
+  -- the copy runs. Paths are canonicalized so aliases like "/projects/."
+  -- or symlinks cannot bypass the check.
+  local dest_root = file_ops.canonical_path(archive_dest)
+  local parent_norm = info.parent_directory and file_ops.canonical_path(info.parent_directory) or nil
   if parent_norm and dest_root == parent_norm then
     return false, "Archive destination must not be the project's parent directory (it contains the source versions)"
   end
@@ -214,13 +216,23 @@ function archiving.archive_versions(archive_dest, versions_to_keep)
   for _, ver in ipairs(to_archive) do
     local dest_path = file_ops.join_path(archive_dest, ver.name)
 
-    -- Per-version overlap guard: never let the destination equal the source
-    -- or sit inside it, before any deletion happens (review, PR #21).
-    local src_norm = file_ops.normalize_path(ver.path)
-    local dest_norm = file_ops.normalize_path(dest_path)
+    -- Per-version overlap guard, checked before any deletion (review, PR #21):
+    -- reject when the destination equals the source, sits inside it, is an
+    -- ancestor of it, or would contain the open project. Canonicalized paths
+    -- so dot-component and symlink aliases cannot bypass the guard.
+    local src_norm = file_ops.canonical_path(ver.path)
+    local dest_norm = file_ops.canonical_path(dest_path)
     local sep = file_ops.get_separator()
-    if dest_norm == src_norm or dest_norm:sub(1, #src_norm + 1) == src_norm .. sep then
-      table.insert(errors, "Archive destination overlaps the source folder, skipped: " .. ver.name)
+    local open_dir = info.directory and file_ops.canonical_path(info.directory) or nil
+    local dest_is_ancestor_of_src = src_norm:sub(1, #dest_norm + 1) == dest_norm .. sep
+    local dest_contains_open_project = open_dir
+      and (open_dir == dest_norm or open_dir:sub(1, #dest_norm + 1) == dest_norm .. sep)
+    if dest_norm == src_norm
+      or dest_norm:sub(1, #src_norm + 1) == src_norm .. sep
+      or dest_is_ancestor_of_src
+      or dest_contains_open_project
+    then
+      table.insert(errors, "Archive destination overlaps the source or open project, skipped: " .. ver.name)
       goto continue
     end
 

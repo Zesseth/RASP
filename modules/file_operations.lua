@@ -127,6 +127,25 @@ function file_ops.file_mtime(path)
   return tonumber(out:match("(%d+)"))
 end
 
+-- Resolve a path to its canonical filesystem form: dot components and
+-- symlinks resolved, so overlap guards cannot be bypassed by aliases like
+-- "/projects/." or a symlinked directory (review, PR #21). Falls back to the
+-- normalized path when realpath is unavailable (e.g. macOS without -m).
+-- Linux/macOS only, consistent with the shell usage in this module.
+function file_ops.canonical_path(path)
+  if not path then return nil end
+  path = file_ops.normalize_path(path)
+  local p = io.popen(string.format('realpath -m -- "%s" 2>/dev/null', path))
+  if not p then return path end
+  local out = p:read("*a")
+  p:close()
+  local resolved = out and out:match("([^\r\n]+)")
+  if resolved and resolved ~= "" then
+    return resolved
+  end
+  return path
+end
+
 -- Check if directory exists
 function file_ops.dir_exists(path)
   if not path then return false end
