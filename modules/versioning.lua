@@ -60,6 +60,36 @@ function versioning.get_project_info()
   }
 end
 
+-- Get canonical directories of ALL open projects (every REAPER tab), so
+-- archiving cannot delete a project that is open in another tab
+-- (review, PR #21). Handles both EnumProjects binding shapes
+-- ((proj, path) and (retval, proj, path)).
+function versioning.get_open_project_dirs()
+  local dirs = {}
+  local idx = 0
+  while true do
+    local first, second, third = reaper.EnumProjects(idx)
+    local proj, proj_path = first, second
+    if third ~= nil then
+      proj, proj_path = second, third
+    end
+    if not proj or proj == false then
+      break
+    end
+    if type(proj_path) == "string" and proj_path ~= "" then
+      local dir = file_ops.get_directory(file_ops.normalize_path(proj_path))
+      if dir then
+        dirs[file_ops.canonical_path(dir)] = true
+      end
+    end
+    idx = idx + 1
+    if idx > 64 then
+      break -- safety bound
+    end
+  end
+  return dirs
+end
+
 -- Find highest existing version in parent directory
 function versioning.find_highest_version(parent_dir, base_name)
   -- Return 0 if parent_dir is invalid (no existing versions can be found)

@@ -82,18 +82,20 @@ function archiving.get_versions_to_archive(current_version, versions_to_keep)
   local to_archive = {}
   local cutoff_version = current_version - versions_to_keep
 
-  -- Exclude the currently open project's directory by path: version-number
-  -- comparison alone cannot protect it (e.g. a project file saved inside a
-  -- folder named like an older version would classify that folder as an old
-  -- version). Archiving must never move or delete the open project
-  -- (review, PR #21). Paths are canonicalized so dot-component or symlink
-  -- aliases cannot bypass the comparison.
-  local open_dir = info.directory and file_ops.canonical_path(info.directory) or nil
+  -- Exclude projects open in ANY REAPER tab by canonical path (review,
+  -- PR #21): version-number comparison alone cannot protect them, and the
+  -- previously active tab is not the only one that matters. Falls back to
+  -- the current project's directory if enumeration returns nothing.
+  local open_dirs = versioning.get_open_project_dirs()
+  local current_dir = info.directory and file_ops.canonical_path(info.directory) or nil
+  if current_dir and not open_dirs[current_dir] then
+    open_dirs[current_dir] = true
+  end
 
   for _, ver in ipairs(all_versions) do
     local ver_path = file_ops.canonical_path(ver.path)
-    if open_dir and ver_path == open_dir then
-      -- The open project's own directory: never archive it
+    if open_dirs[ver_path] then
+      -- Open in some REAPER tab: never archive it
     elseif ver.version <= cutoff_version and ver.version ~= current_version then
       -- Archive if version is less than cutoff AND not the current version
       -- Current version is NEVER archived, even if it would be below cutoff
@@ -212,21 +214,30 @@ function archiving.archive_versions(archive_dest, versions_to_keep)
   local archived_count = 0
   local skipped_count = 0
   local errors = {}
-  
+  local open_dirs = versioning.get_open_project_dirs()
+  if info.directory then
+    open_dirs[file_ops.canonical_path(info.directory)] = true
+  end
+
   for _, ver in ipairs(to_archive) do
     local dest_path = file_ops.join_path(archive_dest, ver.name)
 
     -- Per-version overlap guard, checked before any deletion (review, PR #21):
     -- reject when the destination equals the source, sits inside it, is an
-    -- ancestor of it, or would contain the open project. Canonicalized paths
-    -- so dot-component and symlink aliases cannot bypass the guard.
+    -- ancestor of it, or would contain a project open in any REAPER tab.
+    -- Canonicalized paths so dot-component and symlink aliases cannot bypass
+    -- the guard.
     local src_norm = file_ops.canonical_path(ver.path)
     local dest_norm = file_ops.canonical_path(dest_path)
     local sep = file_ops.get_separator()
-    local open_dir = info.directory and file_ops.canonical_path(info.directory) or nil
     local dest_is_ancestor_of_src = src_norm:sub(1, #dest_norm + 1) == dest_norm .. sep
-    local dest_contains_open_project = open_dir
-      and (open_dir == dest_norm or open_dir:sub(1, #dest_norm + 1) == dest_norm .. sep)
+    local dest_contains_open_project = false
+    for dir in pairs(open_dirs) do
+      if dir == dest_norm or dir:sub(1, #dest_norm + 1) == dest_norm .. sep then
+        dest_contains_open_project = true
+        break
+      end
+    end
     if dest_norm == src_norm
       or dest_norm:sub(1, #src_norm + 1) == src_norm .. sep
       or dest_is_ancestor_of_src
