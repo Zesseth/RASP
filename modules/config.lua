@@ -24,11 +24,13 @@ local defaults = {
   archive_destination = "",
   versions_to_keep = 3,
   -- Window state defaults
+  -- Height must fit the full layout: header 60 + project info 80 +
+  -- versioning 105 + archiving 180 + status bar 25 = 450 (review, PR #21)
   window_dock = 0,
   window_x = 100,
   window_y = 100,
   window_width = 350,
-  window_height = 400,
+  window_height = 450,
 }
 
 -- Current configuration (loaded from ExtState or defaults)

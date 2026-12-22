@@ -119,8 +119,12 @@ local function handle_version_conflict(target_path, version_name, info, next_ver
   local result = reaper.ShowMessageBox(msg, "RASP - Version Conflict", 3)
 
   if result == 6 then
+    -- version_digits controls minimum padding, not a maximum version number:
+    -- keep searching past 999 instead of cancelling (review, PR #21).
+    -- The bound only guards against a pathological fully-occupied range.
     local try_version = next_version
-    while try_version <= 999 do
+    local MAX_VERSION = 999999
+    while try_version <= MAX_VERSION do
       local try_suffix = config.format_version(try_version)
       local try_name = info.base_name .. try_suffix
       local try_path = file_ops.join_path(info.parent_directory, try_name)
@@ -160,24 +164,38 @@ function versioning.create_new_version_auto()
       new_folder_path, new_folder_name, info, next_version
     )
     if not resolved_path then
-      return false, "Operation cancelled"
+      -- User cancelled: distinct status (nil) so callers can show a neutral
+      -- message instead of an error (review, PR #21)
+      return nil, "Operation cancelled"
     end
     new_folder_path = resolved_path
     new_folder_name = resolved_name
   end
-  
+
   local new_rpp_name = new_folder_name .. ".rpp"
   local new_rpp_path = file_ops.normalize_path(
     file_ops.join_path(new_folder_path, new_rpp_name)
   )
-  
+
+  -- With the Overwrite conflict option the target .rpp may already exist, so
+  -- existence alone does not prove the save succeeded (review, PR #21).
+  -- Capture the modification time before saving and compare afterwards.
+  local existed_before = file_ops.file_exists(new_rpp_path)
+  local mtime_before = existed_before and (file_ops.file_mtime(new_rpp_path) or 0) or 0
+
   reaper.Main_SaveProjectEx(info.project, new_rpp_path, 3)
-  
+
   -- Main_SaveProjectEx returns void; verify by checking the file exists
   if not file_ops.file_exists(new_rpp_path) then
     return false, "Save failed: " .. new_rpp_path
   end
-  
+  if existed_before then
+    local mtime_after = file_ops.file_mtime(new_rpp_path) or 0
+    if mtime_after <= mtime_before then
+      return false, "Save failed (project file unchanged): " .. new_rpp_path
+    end
+  end
+
   return true, string.format("Version %s created", new_folder_name)
 end
 

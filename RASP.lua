@@ -54,7 +54,11 @@ local function main()
     end
     
     local success, result = versioning.create_new_version(mode)
-    if success then
+    if success == nil then
+      -- User cancelled (e.g. the version-conflict dialog): neutral status,
+      -- not an error (review, PR #21)
+      gui.set_status(result or "Cancelled")
+    elseif success then
       if mode == "native" then
         gui.set_status("Save As dialog opened")
       else

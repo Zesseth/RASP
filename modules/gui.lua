@@ -13,6 +13,11 @@ local gui = {}
 local WINDOW_TITLE = "RASP - Reaper Archiving System"
 local MIN_WIDTH = 300
 local MIN_HEIGHT = 200
+-- Full layout height: header 60 + project info 80 + versioning 105 +
+-- archiving 180 + status bar 25. Windows persisted with a smaller height
+-- (e.g. the old 400 default) would clip the Archive Now button behind the
+-- status bar (review, PR #21), so enforce this at init.
+local CONTENT_HEIGHT = 450
 
 -- Colors (RGB 0-1)
 local colors = {
@@ -399,6 +404,10 @@ function gui.init(dock, x, y, w, h)
   y = y or 100
   w = w or 350
   h = h or 250
+
+  -- Previously persisted smaller windows would hide the Archive Now button
+  -- below the fold; bump them to the full content height once.
+  h = math.max(h, CONTENT_HEIGHT)
   
   -- Initialize graphics
   gfx.init(WINDOW_TITLE, w, h, dock, x, y)

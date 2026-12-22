@@ -114,6 +114,19 @@ function file_ops.file_exists(path)
   return reaper.file_exists(path)
 end
 
+-- Get file modification time (Unix seconds), or nil if unavailable.
+-- Linux/macOS only, consistent with the shell usage elsewhere in this module.
+function file_ops.file_mtime(path)
+  if not path then return nil end
+  path = file_ops.normalize_path(path)
+  local p = io.popen(string.format('stat -c %%Y "%s" 2>/dev/null', path))
+  if not p then return nil end
+  local out = p:read("*a")
+  p:close()
+  if not out then return nil end
+  return tonumber(out:match("(%d+)"))
+end
+
 -- Check if directory exists
 function file_ops.dir_exists(path)
   if not path then return false end

@@ -20,8 +20,7 @@ function archiving.find_all_versions(parent_dir, base_name)
   if not parent_dir then return {} end
   
   local versions = {}
-  local prefix = config.get("version_prefix")
-  
+
   local i = 0
   while true do
     local subdir = reaper.EnumerateSubdirectories(parent_dir, i)
@@ -39,16 +38,13 @@ function archiving.find_all_versions(parent_dir, base_name)
         path = file_ops.join_path(parent_dir, subdir)
       })
     elseif subdir:sub(1, #base_name) == base_name then
-      -- Check if the rest is exactly a version suffix (e.g., "_v001")
-      local remainder = subdir:sub(#base_name + 1)
-      local version = config.parse_version(base_name .. remainder)
-      
-      -- Only include if version suffix starts immediately after base_name
-      -- This ensures "ProjectName_v001" matches but "ProjectName_extra_v001" doesn't
-      if version then
-        local expected_suffix = prefix .. string.format(config.get_version_format(), version)
-
-        if remainder == expected_suffix then
+      -- Match the stripped base name instead of requiring the current padding
+      -- width: existing folders like "Song_v2", or "_v002" folders after the
+      -- digit setting changed, are still valid versions (review, PR #21).
+      -- "ProjectName_extra_v001" still does not match (stripped base differs).
+      if config.strip_version_suffix(subdir) == base_name then
+        local version = config.parse_version(subdir)
+        if version then
           table.insert(versions, {
             name = subdir,
             version = version,
@@ -85,11 +81,21 @@ function archiving.get_versions_to_archive(current_version, versions_to_keep)
   -- Determine which versions to archive
   local to_archive = {}
   local cutoff_version = current_version - versions_to_keep
-  
+
+  -- Exclude the currently open project's directory by path: version-number
+  -- comparison alone cannot protect it (e.g. a project file saved inside a
+  -- folder named like an older version would classify that folder as an old
+  -- version). Archiving must never move or delete the open project
+  -- (review, PR #21).
+  local open_dir = info.directory and file_ops.normalize_path(info.directory) or nil
+
   for _, ver in ipairs(all_versions) do
-    -- Archive if version is less than cutoff AND not the current version
-    -- Current version is NEVER archived, even if it would be below cutoff
-    if ver.version <= cutoff_version and ver.version ~= current_version then
+    local ver_path = file_ops.normalize_path(ver.path)
+    if open_dir and ver_path == open_dir then
+      -- The open project's own directory: never archive it
+    elseif ver.version <= cutoff_version and ver.version ~= current_version then
+      -- Archive if version is less than cutoff AND not the current version
+      -- Current version is NEVER archived, even if it would be below cutoff
       table.insert(to_archive, ver)
     end
   end
@@ -170,6 +176,16 @@ function archiving.archive_versions(archive_dest, versions_to_keep)
   if not info then
     return false, "No project loaded"
   end
+
+  -- Reject archive destinations that overlap the source (review, PR #21):
+  -- if the destination is the project's parent directory, every dest_path
+  -- equals its source path and "Replace" would delete the only copy before
+  -- the copy runs.
+  local dest_root = file_ops.normalize_path(archive_dest)
+  local parent_norm = info.parent_directory and file_ops.normalize_path(info.parent_directory) or nil
+  if parent_norm and dest_root == parent_norm then
+    return false, "Archive destination must not be the project's parent directory (it contains the source versions)"
+  end
   
   -- Get current version
   local current_version = info.current_version or 0
@@ -197,7 +213,17 @@ function archiving.archive_versions(archive_dest, versions_to_keep)
   
   for _, ver in ipairs(to_archive) do
     local dest_path = file_ops.join_path(archive_dest, ver.name)
-    
+
+    -- Per-version overlap guard: never let the destination equal the source
+    -- or sit inside it, before any deletion happens (review, PR #21).
+    local src_norm = file_ops.normalize_path(ver.path)
+    local dest_norm = file_ops.normalize_path(dest_path)
+    local sep = file_ops.get_separator()
+    if dest_norm == src_norm or dest_norm:sub(1, #src_norm + 1) == src_norm .. sep then
+      table.insert(errors, "Archive destination overlaps the source folder, skipped: " .. ver.name)
+      goto continue
+    end
+
     -- Check if destination already exists
     if file_ops.dir_exists(dest_path) then
       local action = archiving.show_existing_version_dialog(ver.name)
