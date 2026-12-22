@@ -94,11 +94,9 @@ function archiving.get_versions_to_archive(current_version, versions_to_keep)
 
   for _, ver in ipairs(all_versions) do
     local ver_path = file_ops.canonical_path(ver.path)
-    if open_dirs[ver_path] then
-      -- Open in some REAPER tab: never archive it
-    elseif ver.version <= cutoff_version and ver.version ~= current_version then
-      -- Archive if version is less than cutoff AND not the current version
-      -- Current version is NEVER archived, even if it would be below cutoff
+    if not open_dirs[ver_path] and ver.version <= cutoff_version and ver.version ~= current_version then
+      -- Archive old versions, but never a project open in any REAPER tab or
+      -- the current version, even when it would be below the cutoff.
       table.insert(to_archive, ver)
     end
   end
