@@ -9,9 +9,10 @@
 --[[
   RASP - Reaper Archiving System Project
   
-  Version 0.1 - Auto-versioning with full project copy
+  Version 0.1 - Auto-versioning
   - Creates new versioned folder for each save
-  - Copies all media files to new folder
+  - Saves the full project into the new folder (media is NOT copied
+    automatically; use Native mode with "Copy all media" for that)
   - Increments version number in folder and project name
   
   Future versions will add cloud archiving support.
@@ -62,7 +63,7 @@ local function main()
       if mode == "native" then
         gui.set_status("Save As dialog opened")
       else
-        gui.set_status("Version created successfully")
+        gui.set_status("Version created (media not copied)")
       end
       gui.update_project_info()
     else

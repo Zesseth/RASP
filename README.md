@@ -6,7 +6,7 @@ A Lua plugin for Reaper DAW that provides automatic project versioning with full
 ## Features (v0.2)
 
 - **Dockable UI** - Native Reaper interface
-- **Safe Auto-versioning** - Copies entire project with all media files
+- **Auto-versioning** - Saves a full project copy into a new version folder
 - **Dual Saving Mode** - Choose between Native (Reaper dialog) or Auto (fully automated)
 - **Conflict Handling** - Smart handling when version folder already exists
 - **Linux support** - Tested on Debian Linux
@@ -85,21 +85,22 @@ RASP: Opening Save As dialog...
    💡 Tip: Enable 'Copy all media into project directory' for safe versioning
 ```
 
-### Auto Mode (Recommended)
+### Auto Mode
 
-Fully automated versioning that guarantees all media files are copied.
+Fully automated versioning that saves the complete project into a new version folder.
 
 **When to use:**
-- You want fast, reliable versioning
-- You want to ensure no media references break
+- You want fast, reliable versioning without a dialog
+
+**Note:** Auto mode does **not** copy media files — ReaScript exposes no API for Reaper's "Copy all media into project directory". Media references are saved unchanged, so a new version can still point at media in older folders. Use Native mode when you need a self-contained folder.
 
 **How it works:**
 1. Click "Create New Version"
 2. RASP automatically:
    - Calculates next version number (v001 → v002)
    - Creates new folder `ProjectName_v002/`
-   - Copies ALL project files (audio, MIDI, peaks, etc.)
-   - Saves project file with new name (Reaper rewrites internal path references)
+   - Saves the full project as `ProjectName_v002/ProjectName_v002.rpp` and switches to it
+   - Leaves media files where they are (references unchanged)
 
 **Console output (success):**
 ```
@@ -125,19 +126,19 @@ If the target version folder already exists, RASP shows a dialog with three opti
 | **No** (Overwrite) | Saves into the existing folder |
 | **Cancel** (Do nothing) | Aborts, no changes made |
 
-### Why Auto Mode is Safer
+### Media References and Archiving Safety
 
 Reaper projects can have media references that are:
 - **Absolute paths** - Point to specific locations on disk
 - **Relative paths** - Point relative to project file location
 
-When you manually copy/move a project without its media, these references break. RASP's Auto mode:
+Because Auto mode does not copy media, a new version can still reference media inside older version folders. To prevent data loss, archiving:
 
-1. ✅ Copies the **entire project folder** (all files)
-2. ✅ Creates a new `.rpp` file with the version name
-3. ✅ Reaper rewrites internal path references to match the new location
+1. Skips any version folder that a retained or open project references
+2. Keeps the source folder when the archived copy still references source paths
+3. Materializes symlinks when copying, so archived folders stay self-contained
 
-This ensures your versioned projects are **100% self-contained** and portable.
+Use **Native mode** with "Copy all media into project directory" when you want each version folder to be fully self-contained.
 
 ---
 

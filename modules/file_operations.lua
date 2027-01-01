@@ -114,6 +114,18 @@ function file_ops.file_exists(path)
   return reaper.file_exists(path)
 end
 
+-- Check whether a file starts with the given byte prefix. Used to distinguish
+-- a project file (<REAPER_PROJECT) from a track template
+-- (<REAPER_TRACK_TEMPLATE) after saving. False when the file cannot be read.
+function file_ops.file_starts_with(path, prefix)
+  if not path or not prefix then return false end
+  local f = io.open(path, "rb")
+  if not f then return false end
+  local head = f:read(#prefix)
+  f:close()
+  return head == prefix
+end
+
 -- Get file modification time (Unix seconds), or nil if unavailable.
 -- Linux/macOS only, consistent with the shell usage elsewhere in this module.
 function file_ops.file_mtime(path)
@@ -202,7 +214,11 @@ function file_ops.copy_directory(source, dest)
     file_ops.create_directory(dest)
   end
 
-  local result = os.execute(string.format('cp -r "%s/." "%s"', source, dest))
+  -- -L dereferences symlinks: a relative symlink (e.g. Media -> ../SharedMedia)
+  -- would break once the source is deleted after archiving, so linked media is
+  -- materialized into the copy instead (review, PR #21). cp fails on symlink
+  -- loops, which aborts the copy before any source deletion happens.
+  local result = os.execute(string.format('cp -rL "%s/." "%s"', source, dest))
   if result ~= true and result ~= 0 then
     return false, "Copy failed for: " .. source
   end

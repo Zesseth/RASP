@@ -60,12 +60,12 @@ function versioning.get_project_info()
   }
 end
 
--- Get canonical directories of ALL open projects (every REAPER tab), so
--- archiving cannot delete a project that is open in another tab
--- (review, PR #21). Handles both EnumProjects binding shapes
--- ((proj, path) and (retval, proj, path)).
-function versioning.get_open_project_dirs()
-  local dirs = {}
+-- Enumerate ALL open projects (every REAPER tab). Handles both EnumProjects
+-- binding shapes ((proj, path) and (retval, proj, path)). Enumerates until
+-- EnumProjects reports no project: an arbitrary index bound would leave
+-- projects in later tabs outside the archiving protections (review, PR #21).
+function versioning.get_open_projects()
+  local projects = {}
   local idx = 0
   while true do
     local first, second, third = reaper.EnumProjects(idx)
@@ -77,14 +77,25 @@ function versioning.get_open_project_dirs()
       break
     end
     if type(proj_path) == "string" and proj_path ~= "" then
-      local dir = file_ops.get_directory(file_ops.normalize_path(proj_path))
-      if dir then
-        dirs[file_ops.canonical_path(dir)] = true
-      end
+      local norm = file_ops.normalize_path(proj_path)
+      table.insert(projects, {
+        path = norm,
+        dir = file_ops.get_directory(norm),
+      })
     end
     idx = idx + 1
-    if idx > 64 then
-      break -- safety bound
+  end
+  return projects
+end
+
+-- Get canonical directories of ALL open projects (every REAPER tab), so
+-- archiving cannot delete a project that is open in another tab
+-- (review, PR #21).
+function versioning.get_open_project_dirs()
+  local dirs = {}
+  for _, p in ipairs(versioning.get_open_projects()) do
+    if p.dir then
+      dirs[file_ops.canonical_path(p.dir)] = true
     end
   end
   return dirs
@@ -171,12 +182,16 @@ local function handle_version_conflict(target_path, version_name, info, next_ver
   end
 end
 
--- Create a new versioned copy of the project (auto mode)
--- Uses Main_SaveProjectEx flag 3 = flag 1 (create subdirectory)
---                          + flag 2 (copy all media into project dir)
--- Reaper creates the folder, copies all media, saves the .rpp and
--- rewrites internal path references atomically.
--- Do NOT pre-create the directory: flag 1 requires Reaper to create it.
+-- Create a new versioned copy of the project (auto mode).
+-- Uses Main_SaveProjectEx with option &8: save the FULL project to the given
+-- path and set it as the new project filename (a true "Save As").
+-- The &1/&2/&4 options are track-template flags (&1 = save selected tracks as
+-- a track template, &2 = include media with the template, &4 = include
+-- envelopes); passing 3 therefore saved a track template to the .rpp path
+-- instead of a project (review, PR #21). No ReaScript option copies media
+-- into the project directory -- auto mode saves the project file only; use
+-- Native mode with "Copy all media into project directory" for
+-- self-contained versions. The target folder is pre-created below.
 function versioning.create_new_version_auto()
   local info, err = versioning.get_project_info()
   if not info then
@@ -202,6 +217,13 @@ function versioning.create_new_version_auto()
     new_folder_name = resolved_name
   end
 
+  -- Pre-create the target folder so the save path always exists (option &8
+  -- does not create directories).
+  file_ops.create_directory(new_folder_path)
+  if not file_ops.dir_exists(new_folder_path) then
+    return false, "Could not create version folder: " .. new_folder_path
+  end
+
   local new_rpp_name = new_folder_name .. ".rpp"
   local new_rpp_path = file_ops.normalize_path(
     file_ops.join_path(new_folder_path, new_rpp_name)
@@ -213,7 +235,8 @@ function versioning.create_new_version_auto()
   local existed_before = file_ops.file_exists(new_rpp_path)
   local mtime_before = existed_before and (file_ops.file_mtime(new_rpp_path) or 0) or 0
 
-  reaper.Main_SaveProjectEx(info.project, new_rpp_path, 3)
+  -- &8 = save the full project and set it as the new project filename
+  reaper.Main_SaveProjectEx(info.project, new_rpp_path, 8)
 
   -- Main_SaveProjectEx returns void; verify by checking the file exists
   if not file_ops.file_exists(new_rpp_path) then
@@ -226,7 +249,15 @@ function versioning.create_new_version_auto()
     end
   end
 
-  return true, string.format("Version %s created", new_folder_name)
+  -- Existence and mtime cannot distinguish a full project save from a track
+  -- template save (both write a file): project files start with
+  -- <REAPER_PROJECT, track templates with <REAPER_TRACK_TEMPLATE
+  -- (review, PR #21).
+  if not file_ops.file_starts_with(new_rpp_path, "<REAPER_PROJECT") then
+    return false, "Save did not produce a valid project file: " .. new_rpp_path
+  end
+
+  return true, string.format("Version %s created (project file only - media not copied)", new_folder_name)
 end
 
 -- Create a new version, mode determined by config (#26)

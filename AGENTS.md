@@ -12,7 +12,7 @@ Guidance for AI coding agents (GitHub Copilot CLI and similar) working in this r
 
 ## Project Overview
 
-RASP (Reaper Archiving System Project) is a Lua ReaScript plugin for the Reaper DAW. It provides automatic project versioning with full media backup and local archiving. No build step — Lua is interpreted directly by Reaper.
+RASP (Reaper Archiving System Project) is a Lua ReaScript plugin for the Reaper DAW. It provides automatic project versioning and local archiving. No build step — Lua is interpreted directly by Reaper.
 
 **Installation**: Copy the `RASP/` folder to Reaper's `Scripts/` directory, then load `RASP.lua` via Reaper's Actions menu.
 
@@ -35,11 +35,11 @@ modules/
 ## Key Design Patterns
 
 - **Main loop**: Reaper plugins use `reaper.defer()` for a non-blocking event loop. The loop is in `RASP.lua` and re-registers itself each cycle.
-- **File ops (Linux only)**: `file_operations.lua` provides a unified API using `cp -r` and `rm -rf` via `os.execute`. Windows is not supported — archiving requires shell commands unavailable on Windows. Always go through this module for file/directory operations.
+- **File ops (Linux only)**: `file_operations.lua` provides a unified API using `cp -rL` (dereferences symlinks so archives stay self-contained) and `rm -rf` via `os.execute`. Windows is not supported — archiving requires shell commands unavailable on Windows. Always go through this module for file/directory operations.
 - **Two versioning modes**:
   - *Native*: Opens Reaper's built-in Save As dialog (user controls the path).
-  - *Auto*: Fully automated — calls `reaper.Main_SaveProjectEx(0, path, 3)` (flag 3 = flag 1 "create subdirectory" + flag 2 "copy all media") which saves the `.rpp`, copies all media into the new directory, and rewrites internal path references atomically. This is equivalent to Save As with "Copy all media into project directory" ticked. Do NOT replace this with manual file copying (`cp`) — that approach cannot rewrite `.rpp` internal references and will produce a broken project.
-- **Safety**: Auto mode verifies the `.rpp` file exists after saving. Archiving never touches the currently open version. Destructive operations always show a confirmation dialog.
+  - *Auto*: Fully automated — pre-creates the version folder and calls `reaper.Main_SaveProjectEx(proj, path, 8)`. Option `&8` = "save the full project and set it as the new project filename" (a true Save As). The `&1`/`&2`/`&4` options are track-template flags (`&1` = save selected tracks as a track template, `&2` = include media with the template, `&4` = include envelopes) — passing `3` saved a track template to the `.rpp` path instead of a project (found in Copilot review, PR #21). No ReaScript option copies media into the project directory, so Auto mode saves the project file only and media references keep pointing at their current locations; use Native mode with "Copy all media into project directory" for self-contained version folders. The save is verified via file existence, mtime change, and the `<REAPER_PROJECT` header (track templates start with `<REAPER_TRACK_TEMPLATE`).
+- **Safety**: Auto mode verifies the `.rpp` exists, changed, and starts with the `<REAPER_PROJECT` header after saving. Archiving never touches the currently open version or any folder containing a project open in another REAPER tab, skips source folders referenced by retained/open projects' `.rpp` files, keeps sources whose archived copy still references source paths, and materializes symlinks when copying. Destructive operations always show a confirmation dialog.
 - **Version folder naming**: Projects are versioned by suffix on the folder name using a configurable prefix (default `_v`), digit count (default 3), and start number (default 1), e.g. `MyProject_v001/`.
 
 ## Reaper API Conventions

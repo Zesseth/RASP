@@ -14,6 +14,72 @@ local config = require("config")
 local file_ops = require("file_operations")
 local versioning = require("versioning")
 
+-- Collapse "." and ".." components in an absolute Linux path textually, so
+-- reference comparisons do not need a realpath subprocess per reference.
+local function collapse_dot_components(path)
+  local parts = {}
+  for part in path:gmatch("[^/]+") do
+    if part == ".." then
+      table.remove(parts)
+    elseif part ~= "." then
+      table.insert(parts, part)
+    end
+  end
+  return "/" .. table.concat(parts, "/")
+end
+
+-- Extract file references from an .rpp project file. Quoted strings that look
+-- like paths (contain a separator or a file extension) are resolved against
+-- the .rpp's own directory and returned as absolute, dot-collapsed paths.
+-- Best-effort safety net: false positives only make archiving more cautious.
+local function scan_rpp_references(rpp_path)
+  local refs = {}
+  local f = io.open(rpp_path, "r")
+  if not f then return refs end
+  local rpp_dir = file_ops.get_directory(file_ops.normalize_path(rpp_path))
+  for line in f:lines() do
+    for quoted in line:gmatch('"([^"]+)"') do
+      if quoted:find("[/\\]") or quoted:match("%.%w+$") then
+        local p = file_ops.normalize_path(quoted)
+        if not p:match("^/") and rpp_dir then
+          p = file_ops.join_path(rpp_dir, p)
+        end
+        if p:match("^/") then
+          table.insert(refs, collapse_dot_components(p))
+        end
+      end
+    end
+  end
+  f:close()
+  return refs
+end
+
+-- True when ref points at dir or anywhere beneath it. Compares against both
+-- the canonical (symlink-resolved) and the plain normalized form of dir.
+local function ref_under_dir(ref, dir_canonical, dir_plain)
+  for _, d in ipairs({ dir_canonical, dir_plain }) do
+    if d and (ref == d or ref:sub(1, #d + 1) == d .. "/") then
+      return true
+    end
+  end
+  return false
+end
+
+-- List the .rpp files directly inside a directory (non-recursive).
+local function list_rpp_files(dir)
+  local files = {}
+  local i = 0
+  while true do
+    local name = reaper.EnumerateFiles(dir, i)
+    if not name then break end
+    if name:lower():match("%.rpp$") then
+      table.insert(files, file_ops.join_path(dir, name))
+    end
+    i = i + 1
+  end
+  return files
+end
+
 -- Find all version folders for a project in the parent directory
 -- Only matches exact project name or project name with version suffix
 function archiving.find_all_versions(parent_dir, base_name)
@@ -92,9 +158,23 @@ function archiving.get_versions_to_archive(current_version, versions_to_keep)
     open_dirs[current_dir] = true
   end
 
+  -- Exclude a version folder when it IS an open project's directory or
+  -- CONTAINS one (e.g. /projects/Song_v001/Edits/Edit.rpp open in another tab
+  -- protects all of Song_v001), not only on exact directory match
+  -- (review, PR #21).
+  local sep = file_ops.get_separator()
+  local function contains_open_project(ver_canonical)
+    for dir in pairs(open_dirs) do
+      if dir == ver_canonical or dir:sub(1, #ver_canonical + 1) == ver_canonical .. sep then
+        return true
+      end
+    end
+    return false
+  end
+
   for _, ver in ipairs(all_versions) do
     local ver_path = file_ops.canonical_path(ver.path)
-    if not open_dirs[ver_path] and ver.version <= cutoff_version and ver.version ~= current_version then
+    if not contains_open_project(ver_path) and ver.version <= cutoff_version and ver.version ~= current_version then
       -- Archive old versions, but never a project open in any REAPER tab or
       -- the current version, even when it would be below the cutoff.
       table.insert(to_archive, ver)
@@ -212,9 +292,35 @@ function archiving.archive_versions(archive_dest, versions_to_keep)
   local archived_count = 0
   local skipped_count = 0
   local errors = {}
+  local warnings = {}
   local open_dirs = versioning.get_open_project_dirs()
   if info.directory then
     open_dirs[file_ops.canonical_path(info.directory)] = true
+  end
+
+  -- References from projects we keep: retained (non-archived) versions and
+  -- every open project. Deleting a source folder that one of these references
+  -- would break the retained project, so such sources are skipped
+  -- (review, PR #21). Open projects are scanned from their on-disk .rpp,
+  -- which can lag unsaved in-memory changes.
+  local protected_refs = {}
+  local archive_set = {}
+  for _, ver in ipairs(to_archive) do
+    archive_set[ver.name] = true
+  end
+  for _, ver in ipairs(archiving.find_all_versions(info.parent_directory, info.base_name)) do
+    if not archive_set[ver.name] then
+      for _, rpp in ipairs(list_rpp_files(ver.path)) do
+        for _, ref in ipairs(scan_rpp_references(rpp)) do
+          table.insert(protected_refs, ref)
+        end
+      end
+    end
+  end
+  for _, p in ipairs(versioning.get_open_projects()) do
+    for _, ref in ipairs(scan_rpp_references(p.path)) do
+      table.insert(protected_refs, ref)
+    end
   end
 
   for _, ver in ipairs(to_archive) do
@@ -245,6 +351,22 @@ function archiving.archive_versions(archive_dest, versions_to_keep)
       goto continue
     end
 
+    -- Skip when a retained or open project references files beneath this
+    -- source: deleting it would break those projects (review, PR #21).
+    local src_plain = collapse_dot_components(file_ops.normalize_path(ver.path))
+    local source_referenced = false
+    for _, ref in ipairs(protected_refs) do
+      if ref_under_dir(ref, src_norm, src_plain) then
+        source_referenced = true
+        break
+      end
+    end
+    if source_referenced then
+      skipped_count = skipped_count + 1
+      table.insert(warnings, "Skipped " .. ver.name .. ": a retained or open project references files inside it")
+      goto continue
+    end
+
     -- Check if destination already exists
     if file_ops.dir_exists(dest_path) then
       local action = archiving.show_existing_version_dialog(ver.name)
@@ -270,6 +392,24 @@ function archiving.archive_versions(archive_dest, versions_to_keep)
     if success then
       -- Verify copy succeeded before deleting source
       if file_ops.dir_exists(dest_path) then
+        -- The archived copy must not still reference the source (e.g.
+        -- absolute media paths): deleting the source would break the archive
+        -- itself. Keep the source in that case (review, PR #21).
+        local dest_references_source = false
+        for _, rpp in ipairs(list_rpp_files(dest_path)) do
+          for _, ref in ipairs(scan_rpp_references(rpp)) do
+            if ref_under_dir(ref, src_norm, src_plain) then
+              dest_references_source = true
+              break
+            end
+          end
+          if dest_references_source then break end
+        end
+        if dest_references_source then
+          archived_count = archived_count + 1
+          table.insert(warnings, "Kept source of " .. ver.name .. ": the archived copy still references source paths")
+          goto continue
+        end
         -- Delete source directory
         local del_success, del_err = file_ops.delete_directory(ver.path)
         if del_success then
@@ -287,16 +427,19 @@ function archiving.archive_versions(archive_dest, versions_to_keep)
     ::continue::
   end
   
+  local warning_summary = #warnings > 0 and ("\n" .. table.concat(warnings, "\n")) or ""
+
   if #errors > 0 then
     local error_summary = table.concat(errors, "\n")
-    return false, string.format("Archived %d/%d versions, skipped %d, errors:\n%s", 
-      archived_count, #to_archive, skipped_count, error_summary)
+    return false, string.format("Archived %d/%d versions, skipped %d, errors:\n%s%s",
+      archived_count, #to_archive, skipped_count, error_summary, warning_summary)
   end
   
   local msg = string.format("Successfully archived %d version(s)", archived_count)
   if skipped_count > 0 then
     msg = msg .. string.format(", skipped %d", skipped_count)
   end
+  msg = msg .. warning_summary
   
   return true, msg
 end
