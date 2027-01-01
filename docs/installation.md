@@ -78,11 +78,11 @@ REAPER/
 2. Launch RASP (via Actions menu, shortcut, or toolbar)
 3. Click **"Create New Version"**
 
-RASP will:
+RASP will (Auto mode):
 - Create a new folder with incremented version number
-- Copy ALL project files to the new folder
-- Save the project with the new version name
+- Save the full project with the new version name into that folder
 - Switch to the new version automatically
+- NOT copy media files — use Native mode with "Copy all media into project directory" for self-contained versions
 
 ### Version Naming
 
@@ -98,7 +98,7 @@ ProjectName_v003/ProjectName_v003.rpp
 If your project isn't versioned yet, RASP will:
 - Detect the project name (e.g., `MySong.rpp`)
 - Create `MySong_v001/MySong_v001.rpp`
-- Copy all media to the new folder
+- Save the full project there (media is not copied in Auto mode)
 
 ## Configuration
 
