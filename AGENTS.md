@@ -70,3 +70,9 @@ modules/
 - **Ei AI-tekijyysmerkintöjä** commit-viesteihin, PR-kuvauksiin tai tuotettuun sisältöön. Kiellettyjä: `Co-authored-by: Copilot`, `Generated with ...`, `🤖 Generated with ...` ja vastaavat. Jos commit-pohja ehdottaa niitä, poista ennen commitia.
 - **Destruktiiviset operaatiot** (poisto, force-push, hard reset remoteen menossa, salaisuuksien paljastaminen) vaativat aina eksplisiittisen luvan.
 - **Konfliktit:** kun mergetään masteria, tarkista että roadmap ja dokumentaatio ovat linjassa toteutettujen featurejen kanssa.
+- **PR:t ovat AINA draft-tilassa.** Luo PR komennolla `gh pr create --draft ...`.
+  ÄLÄ KOSKAAN merkitse PR:ää "Ready for review" -tilaan ilman käyttäjän
+  nimenomaista, PR-kohtaista lupaa. Syy: GitHub Copilot katselmoi automaattisesti
+  kaikki ei-draft PR:t, ja käyttäjä haluaa itse hallita sen vaiheen. Draft-PR:itä
+  Copilot ei käsittele. Jos käyttäjä pyytää merkitsemään PR:n valmiiksi,
+  varmista ensin: "Tämä käynnistää Copilotin automaattisen katselmoinnin — varmistatko?"

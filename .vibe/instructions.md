@@ -169,3 +169,20 @@ git push
 ---
 
 **TÄRKEÄ:** Tämä tiedosto kuuluu `.vibe/` kansioon ja ohjaa kaikkia Vibe-käynnistyksiä Omat-projekteissa!
+
+---
+
+## PULL REQUESTIT: AINA DRAFT (KRIITTINEN)
+
+**KAIKKI PR:t luodaan AINA draft-tilassa:** `gh pr create --draft ...`
+
+- **ALA KOSKAAN merkitse PR:aa "Ready for review"** ilman kayttajan nimenomaista,
+  PR-kohtaista lupaa. GitHub Copilot katselmoi automaattisesti kaikki ei-draft PR:t,
+  ja kayttaja (Zesseth) haluaa itse hyvaksya ne siihen vaiheeseen. Draft-PR:ita
+  Copilot ei kasittele.
+- Jos kayttaja pyyaa "tee PR" -> tee AINA draft ja ilmoita etta se odottaa hansen
+  katselmointiaan.
+- Jos kayttaja pyyaa merkitsemaan PR:n valmiiksi -> varmista ensin erikseen:
+  "Tama kaynnistaa Copilotin automaattisen katselmoinnin — varmistatko?"
+- Tama koskee KAIKKIA Zesseth:n repoja. Lahde: ~/.vibe/AGENTS.md (PR-KAYTANTO-osio).
+
