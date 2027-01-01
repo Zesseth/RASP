@@ -76,3 +76,18 @@ modules/
   kaikki ei-draft PR:t, ja käyttäjä haluaa itse hallita sen vaiheen. Draft-PR:itä
   Copilot ei käsittele. Jos käyttäjä pyytää merkitsemään PR:n valmiiksi,
   varmista ensin: "Tämä käynnistää Copilotin automaattisen katselmoinnin — varmistatko?"
+
+### READY-PR:hen EI pieniä pusheja (Review new pushes on päällä)
+
+Jokainen push **ready**-PR:ään laukaisee UUDEN Copilot-review'n ja kuluttaa
+AI creditejä (ruleseteissä review_on_push=true). Työnkulku:
+
+1. **Feature-branchit ja draft-PR:t:** pushaa vapaasti pienissä erissä — niistä
+   EI tule review'ta (review_draft_pull_requests=false).
+2. **Ready-PR:t (review-vaiheessa):** ODOTA että Copilot-review valmistuu,
+   kerää KAIKKI korjaukset ja pushaa ne YHTENÄ koostettuna eränä. Älä pushaa
+   korjaus kerrallaan ready-PR:ään.
+3. **Jos pieniä muutoksia on pakko tehdä ready-PR:ään:** pyydä käyttäjää
+   palauttamaan PR draft-tilaan työn ajaksi — draftissa pushit eivät laukaise
+   review'ta. Huom: draft→ready-siirtymä itse laukaisee uuden review'n, joten
+   kierto maksaa yhden review'n — käytä harkiten.
